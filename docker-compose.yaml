@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  conference-mock:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_CMD: ./cmd/conference-mock
+    container_name: room-booking-conference-mock
+    environment:
+      CONFERENCE_MOCK_PORT: 8090
+      CONFERENCE_MOCK_FAILURE_RATE: ${CONFERENCE_MOCK_FAILURE_RATE:-0}
+    ports:
+      - "8090:8090"
+    networks:
+      - room-booking-network
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: room-booking-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-room_booking}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - room-booking-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: room-booking-api
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      DB_NAME: ${POSTGRES_DB:-room_booking}
+      DB_SSLMODE: disable
+      JWT_SECRET: ${JWT_SECRET:-your-secret-key-change-in-production}
+      SERVER_PORT: 8080
+      CONFERENCE_SERVICE_URL: ${CONFERENCE_SERVICE_URL:-http://conference-mock:8090}
+      CONFERENCE_TIMEOUT_MS: ${CONFERENCE_TIMEOUT_MS:-2000}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      conference-mock:
+        condition: service_started
+    networks:
+      - room-booking-network
+
+volumes:
+  postgres_data:
+
+networks:
+  room-booking-network:
+    driver: bridge
